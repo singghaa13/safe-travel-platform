@@ -18,6 +18,15 @@ export const authenticate = async (req, res, next) => {
 
     // Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET)
+
+    // Refresh and password-reset tokens are signed with the same secret but
+    // carry a type. Only plain access tokens may be used here.
+    if (decoded.type) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid token.'
+      })
+    }
     
     // Get user from database
     const user = await User.findById(decoded.userId).select('-password')
@@ -92,7 +101,10 @@ export const optionalAuth = async (req, res, next) => {
 
     const token = authHeader.substring(7)
     const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    
+    if (decoded.type) {
+      return next() // Not an access token
+    }
+
     const user = await User.findById(decoded.userId).select('-password')
     if (user && user.isActive) {
       req.user = user

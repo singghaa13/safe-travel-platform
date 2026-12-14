@@ -62,8 +62,18 @@ const RegisterPage = () => {
       navigate('/login')
     } catch (err) {
       console.error('Registration error:', err)
-      
-      // If full API fails, try demo endpoint
+
+      // Only use demo mode when the full API is not there (server down or
+      // running without MongoDB). Real errors, like an email that is already
+      // registered, must be shown to the user.
+      const apiUnavailable = !err.response || err.response.status === 404
+      if (!apiUnavailable) {
+        const data = err.response.data
+        setError(data?.errors?.[0]?.message || data?.message || 'Registration failed. Please try again.')
+        return
+      }
+
+      // If full API is unavailable, try demo endpoint
       try {
         console.log('Trying demo registration endpoint...')
         const demoResponse = await axios.post('http://localhost:5000/api/demo/register', {

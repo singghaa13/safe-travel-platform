@@ -48,6 +48,7 @@ const Navbar = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('user')
+    localStorage.removeItem('demoMode')
     setIsAuthenticated(false)
     setUser(null)
     navigate('/')

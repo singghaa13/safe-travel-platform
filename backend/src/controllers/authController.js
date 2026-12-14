@@ -228,6 +228,11 @@ export const resetPassword = asyncHandler(async (req, res) => {
       throw new AppError('User not found', 404)
     }
 
+    // A reset link works once: reject it if the password changed after it was issued
+    if (user.passwordChangedAt && decoded.iat * 1000 < user.passwordChangedAt.getTime()) {
+      throw new AppError('Reset token has already been used', 401)
+    }
+
     // Update password
     user.password = password
     await user.save()

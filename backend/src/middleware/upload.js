@@ -1,11 +1,17 @@
+import fs from 'fs'
 import multer from 'multer'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
 
+const UPLOAD_DIR = 'uploads/'
+
+// multer does not create the folder when destination is a function
+fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+
 // Configure storage
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, 'uploads/')
+    cb(null, UPLOAD_DIR)
   },
   filename: (req, file, cb) => {
     // Generate unique filename with original extension
@@ -59,7 +65,7 @@ export const handleUploadError = (error, req, res, next) => {
     }
   }
   
-  if (error.message.includes('Invalid file type')) {
+  if (error.message && error.message.includes('Invalid file type')) {
     return res.status(400).json({
       success: false,
       message: error.message
