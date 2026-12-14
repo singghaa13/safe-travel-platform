@@ -45,8 +45,16 @@ const LoginPage = () => {
       }
     } catch (err) {
       console.error('Login error:', err)
-      
-      // If full API fails, try demo endpoint
+
+      // Only use demo mode when the full API is not there (server down or
+      // running without MongoDB). A wrong password must not log anyone in.
+      const apiUnavailable = !err.response || err.response.status === 404
+      if (!apiUnavailable) {
+        setError(err.response.data?.message || 'Login failed. Please check your credentials.')
+        return
+      }
+
+      // If full API is unavailable, try demo endpoint
       try {
         console.log('Trying demo login endpoint...')
         const demoResponse = await axios.post('http://localhost:5000/api/demo/login', {

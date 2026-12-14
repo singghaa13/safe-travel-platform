@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import SosButton from '../components/SosButton'
 import { 
   UserIcon, 
   MapPinIcon, 
@@ -472,9 +473,12 @@ const DashboardPage = () => {
 
         {/* Floating SOS Button */}
         <div className="fixed bottom-8 right-8 z-50">
-          <button className="btn-safety rounded-full p-5 shadow-2xl hover:shadow-glow transition-all duration-300 group hover:scale-110">
+          <SosButton
+            className="btn-safety rounded-full p-5 shadow-2xl hover:shadow-glow transition-all duration-300 group hover:scale-110"
+            aria-label="Emergency SOS"
+          >
             <PhoneIcon className="h-7 w-7 group-hover:animate-pulse" />
-          </button>
+          </SosButton>
         </div>
       </div>
     </div>

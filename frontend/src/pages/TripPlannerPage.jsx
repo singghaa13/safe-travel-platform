@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import SosButton from '../components/SosButton'
 import { 
   MapPinIcon, 
   CalendarIcon, 
@@ -27,15 +28,27 @@ const TripPlannerPage = () => {
   const handleInputChange = (e) => {
     const { name, value } = e.target
     console.log(`Input changed: ${name} = ${value}`)
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }))
+    setFormData(prev => {
+      const next = { ...prev, [name]: value }
+      // Clear an end date that is now before the new start date
+      if (name === 'startDate' && next.endDate && next.endDate < value) {
+        next.endDate = ''
+      }
+      return next
+    })
   }
 
-  // Set minimum date to today
-  const today = new Date().toISOString().split('T')[0]
-  const maxDate = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+  // Dates in the user's local time zone (toISOString() is UTC, which gives
+  // yesterday's date in the early morning for timezones ahead of UTC, like IST)
+  const toLocalDateString = (date) => {
+    const y = date.getFullYear()
+    const m = String(date.getMonth() + 1).padStart(2, '0')
+    const d = String(date.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+  const now = new Date()
+  const today = toLocalDateString(now)
+  const maxDate = toLocalDateString(new Date(now.getFullYear() + 1, now.getMonth(), now.getDate()))
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -288,12 +301,12 @@ const TripPlannerPage = () => {
           <p className="text-cyber-300 mb-6 text-lg">
             Need immediate assistance? Our AI safety team is available 24/7
           </p>
-          <button className="btn-safety group">
+          <SosButton className="btn-safety group">
             <span className="flex items-center space-x-2">
               <ShieldCheckIcon className="h-5 w-5" />
               <span>Emergency SOS</span>
             </span>
-          </button>
+          </SosButton>
         </div>
       </div>
     </div>

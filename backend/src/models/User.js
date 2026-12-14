@@ -21,7 +21,7 @@ const userSchema = new mongoose.Schema({
     unique: true,
     lowercase: true,
     trim: true,
-    match: [/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/, 'Please enter a valid email']
+    match: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Please enter a valid email']
   },
   password: {
     type: String,
@@ -148,6 +148,9 @@ const userSchema = new mongoose.Schema({
   lockUntil: {
     type: Date
   },
+  passwordChangedAt: {
+    type: Date
+  },
   
   // Preferences
   preferences: {
@@ -173,10 +176,9 @@ const userSchema = new mongoose.Schema({
 })
 
 // Indexes for better query performance
-userSchema.index({ email: 1 })
+// (email already has a unique index from the schema definition)
 userSchema.index({ userType: 1 })
 userSchema.index({ isVerified: 1 })
-userSchema.index({ location: '2dsphere' })
 
 // Virtual for full name
 userSchema.virtual('fullName').get(function() {
@@ -197,6 +199,10 @@ userSchema.pre('save', async function(next) {
     // Hash password with cost of 12
     const salt = await bcrypt.genSalt(12)
     this.password = await bcrypt.hash(this.password, salt)
+    if (!this.isNew) {
+      // Back-date by 1s so a token issued right after the change stays valid
+      this.passwordChangedAt = new Date(Date.now() - 1000)
+    }
     next()
   } catch (error) {
     next(error)

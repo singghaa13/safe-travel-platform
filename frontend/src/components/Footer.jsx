@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import SosButton from './SosButton'
 import { ShieldCheckIcon, PhoneIcon, EnvelopeIcon, SparklesIcon, CpuChipIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
 
 const Footer = () => {
@@ -28,12 +29,12 @@ const Footer = () => {
               and real-time safety monitoring. Your trusted companion for secure adventures.
             </p>
             <div className="flex space-x-4">
-              <button className="btn-safety group">
+              <SosButton className="btn-safety group">
                 <span className="flex items-center space-x-2">
                   <PhoneIcon className="h-4 w-4 group-hover:scale-110 transition-transform duration-300" />
                   <span>Emergency SOS</span>
                 </span>
-              </button>
+              </SosButton>
             </div>
           </div>
 

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import SosButton from '../components/SosButton'
 import { 
   ShieldCheckIcon, 
   UserGroupIcon, 
@@ -275,9 +276,9 @@ const HomePage = () => {
               <p className="text-cyber-300 mb-6">
                 One-tap emergency assistance with AI-powered response coordination
               </p>
-              <button className="btn-safety w-full">
+              <SosButton className="btn-safety w-full">
                 Emergency SOS
-              </button>
+              </SosButton>
             </div>
           </div>
         </div>

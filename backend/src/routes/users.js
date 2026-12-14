@@ -12,7 +12,7 @@ import {
 } from '../controllers/userController.js'
 import { validateRequest } from '../utils/validation.js'
 import { authenticate } from '../middleware/auth.js'
-import { upload } from '../middleware/upload.js'
+import { upload, handleUploadError } from '../middleware/upload.js'
 
 const router = express.Router()
 
@@ -60,6 +60,6 @@ router.get('/trips', getUserTrips)
 router.get('/bookings', getUserBookings)
 
 // File upload
-router.post('/profile-image', upload.single('image'), uploadProfileImage)
+router.post('/profile-image', upload.single('image'), uploadProfileImage, handleUploadError)
 
 export default router
