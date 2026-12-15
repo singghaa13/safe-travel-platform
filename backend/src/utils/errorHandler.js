@@ -1,74 +1,25 @@
-// Global error handler middleware
+// Turns any error into a short answer that is safe to show
+const describe = (err) => {
+  if (err.name === 'CastError') return [404, 'Not found']
+  if (err.code === 11000) return [409, 'That already exists']
+  if (err.name === 'ValidationError') return [400, Object.values(err.errors).map(e => (e.name === 'CastError' ? `Check the ${e.path}` : e.message)).join('. ')]
+  if (err.type === 'entity.too.large') return [413, 'That is too large. Photos can be 5 MB at most.']
+  if (err.type === 'entity.parse.failed') return [400, 'The request could not be read']
+  if (err.isOperational) return [err.statusCode, err.message]
+  const status = err.statusCode ?? err.status
+  return status >= 400 && status < 500 ? [status, 'The request was refused'] : [500, null]
+}
+
 export const errorHandler = (err, req, res, next) => {
-  let error = { ...err }
-  error.message = err.message
-
-  // Log error for debugging
-  console.error('Error:', {
-    message: err.message,
-    stack: err.stack,
-    url: req.url,
-    method: req.method,
-    timestamp: new Date().toISOString()
-  })
-
-  // Mongoose bad ObjectId
-  if (err.name === 'CastError') {
-    const message = 'Resource not found'
-    error = { message, statusCode: 404 }
-  }
-
-  // Mongoose duplicate key
-  if (err.code === 11000) {
-    const message = 'Duplicate field value entered'
-    error = { message, statusCode: 400 }
-  }
-
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const message = Object.values(err.errors).map(val => val.message).join(', ')
-    error = { message, statusCode: 400 }
-  }
-
-  // JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    const message = 'Invalid token'
-    error = { message, statusCode: 401 }
-  }
-
-  if (err.name === 'TokenExpiredError') {
-    const message = 'Token expired'
-    error = { message, statusCode: 401 }
-  }
-
-  // Multer errors
-  if (err.code === 'LIMIT_FILE_SIZE') {
-    const message = 'File too large'
-    error = { message, statusCode: 400 }
-  }
-
-  if (err.code === 'LIMIT_FILE_COUNT') {
-    const message = 'Too many files'
-    error = { message, statusCode: 400 }
-  }
-
-  // Default error
-  const statusCode = error.statusCode || 500
-  const message = error.message || 'Internal Server Error'
-
-  res.status(statusCode).json({
-    success: false,
-    message,
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
-  })
+  const [status, message] = describe(err)
+  // Unexpected errors can contain file paths or queries, so they stay in the log
+  if (status >= 500) console.error('Error:', req.method, req.path, err)
+  res.status(status).json({ success: false, message: message ?? 'Something went wrong on our side. Please try again.' })
 }
 
 // 404 Not Found handler
 export const notFound = (req, res, next) => {
-  const error = new Error(`Not Found - ${req.originalUrl}`)
-  error.statusCode = 404
-  res.status(404)
-  next(error)
+  res.status(404).json({ success: false, message: 'Not found' })
 }
 
 // Async error wrapper

@@ -1,52 +1,28 @@
 import express from 'express'
 import { body } from 'express-validator'
-import { 
-  createTrip, 
-  getTrips, 
-  getTripById, 
-  updateTrip, 
-  deleteTrip,
-  generateItinerary,
-  bookTrip
-} from '../controllers/tripController.js'
+import { createTrip, getTrips, getTripById, updateTrip, deleteTrip, getDestinations } from '../controllers/tripController.js'
 import { validateRequest } from '../utils/validation.js'
-import { authenticate } from '../middleware/auth.js'
+import { requirePermission } from '../security/permissions.js'
 
 const router = express.Router()
 
-// All routes require authentication
-router.use(authenticate)
+router.get('/destinations', getDestinations)
+router.use(requirePermission('trip:own'))
 
-// Validation rules
-const tripValidation = [
-  body('destination').trim().notEmpty().withMessage('Destination is required'),
-  body('startDate').isISO8601().withMessage('Start date must be a valid date'),
-  body('endDate').isISO8601().withMessage('End date must be a valid date'),
-  body('budget').optional().isNumeric().withMessage('Budget must be a number'),
-  body('travelers').isInt({ min: 1, max: 20 }).withMessage('Number of travelers must be between 1 and 20'),
-  body('tripType').isIn(['leisure', 'business', 'adventure', 'cultural', 'family', 'solo']).withMessage('Invalid trip type'),
-  body('safetyLevel').isIn(['high', 'medium', 'standard']).withMessage('Invalid safety level')
-]
-
-const itineraryValidation = [
-  body('destination').trim().notEmpty().withMessage('Destination is required'),
-  body('startDate').isISO8601().withMessage('Start date must be a valid date'),
-  body('endDate').isISO8601().withMessage('End date must be a valid date'),
-  body('preferences').isArray().withMessage('Preferences must be an array'),
-  body('safetyRequirements').isArray().withMessage('Safety requirements must be an array')
-]
-
-// Routes
-router.post('/', tripValidation, validateRequest, createTrip)
 router.get('/', getTrips)
+router.post('/', [
+  body('destination').isString().trim().isLength({ min: 2, max: 80 }).withMessage('Enter where you are going'),
+  body('travelers').isInt({ min: 1, max: 20 }).withMessage('Travellers must be between 1 and 20'),
+  body('budget').optional({ values: 'falsy' }).isInt({ min: 0 }).withMessage('Enter the budget in rupees').toInt(),
+  body('interests').optional().isArray({ max: 10 }),
+  body('interests.*').isString().isLength({ max: 30 }),
+  body('notes').optional().isString().isLength({ max: 1000 }).withMessage('Keep notes under 1000 characters')
+], validateRequest, createTrip)
 router.get('/:id', getTripById)
-router.put('/:id', tripValidation, validateRequest, updateTrip)
+router.put('/:id', [
+  body('days').optional().isArray(),
+  body('notes').optional().isString().isLength({ max: 1000 }).withMessage('Keep notes under 1000 characters')
+], validateRequest, updateTrip)
 router.delete('/:id', deleteTrip)
-
-// AI Itinerary Generation
-router.post('/generate-itinerary', itineraryValidation, validateRequest, generateItinerary)
-
-// Booking
-router.post('/:id/book', bookTrip)
 
 export default router

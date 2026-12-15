@@ -1,191 +1,96 @@
-# 🛡️ Safe Travel Platform
+# Safe Travel
 
-A comprehensive, safety-first travel platform that connects travelers with verified local companions and authentic cultural experiences. Built with modern web technologies and a focus on user safety and verification.
+Homestays, local experiences and travel companions across India, with safety built in.
 
-## 🎯 Vision
+## Start it
 
-**Safe & Personalized Travel Platform** — Similar to Airbnb + MakeMyTrip but with safety-first features and verified travel companions for solo travelers, elderly, women, and kids.
+You need Node.js 18 or newer. MongoDB is optional.
 
-### Key Features
-- **Verified Safety**: All companions and experiences undergo thorough background checks
-- **Personalized Itineraries**: AI-assisted trip planning with safety considerations
-- **Local Experiences**: Curated cultural activities led by verified locals
-- **Travel Companions**: Verified local guides for safety and comfort
-- **Real-time Tracking**: Location sharing and emergency support
-- **24/7 Support**: Round-the-clock assistance and emergency response
+**Windows:** double-click `start-safe-travel.bat`.
 
-### Target Audience
-- Solo travelers
-- Elderly travelers
-- Women travelers
-- Parents sending kids on trips
-- Families
-- Corporate travel groups
+**Any system:**
 
-## 🛠️ Tech Stack
-
-**Frontend:**
-- React 18
-- Vite
-- TailwindCSS
-- React Router
-- Axios
-
-**Backend:**
-- Node.js
-- Express.js
-- MongoDB
-- Mongoose
-- JWT (JSON Web Token)
-- bcryptjs
-- express-validator
-- multer
-- helmet
-- cors
-
-**Development Tools:**
-- ESLint
-- Prettier
-- Nodemon
-
-**Deployment & Infrastructure:**
-- Docker
-- Docker Compose
-
-**Other:**
-- Git (version control)
-
-## 🏗️ Architecture
-
-```
-safe-travel-platform/
-├── frontend/                # React app (Vite + React + TailwindCSS)
-│   ├── src/
-│   │   ├── pages/          # Main application pages
-│   │   ├── components/      # Reusable UI components
-│   │   ├── assets/          # Images, icons, etc.
-│   │   └── styles/          # CSS and Tailwind configuration
-│   └── package.json
-├── backend/                 # Node.js + Express API
-│   ├── src/
-│   │   ├── routes/          # API route definitions
-│   │   ├── controllers/     # Business logic handlers
-│   │   ├── models/          # Database models (MongoDB)
-│   │   ├── middleware/      # Authentication, validation, etc.
-│   │   └── utils/           # Helper functions and utilities
-│   └── package.json
-├── infra/                   # Deployment configuration
-│   ├── Dockerfile
-│   └── docker-compose.yml
-├── docs/                    # Business documentation
-└── scripts/                 # Development utilities
-```
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Node.js 18+ 
-- MongoDB 6+
-- npm or yarn
-
-### 1. Clone the Repository
 ```bash
-git clone <repository-url>
-cd safe-travel-platform
+cd backend && npm install && npm run dev      # http://localhost:5000
+cd frontend && npm install && npm run dev     # http://localhost:3000 (second terminal)
 ```
 
-### 2. Backend Setup
-```bash
-cd backend
+If MongoDB is running, data is stored there. If it is not, data is stored in `backend/data/db.json` and everything works the same way. The two are separate, so accounts made in one do not appear in the other.
 
-# Install dependencies
-npm install
+## What it does
 
-# Create environment file
-cp .env.example .env
-# Edit .env with your configuration
+- **Search** stays, experiences and companions by place, dates, people, price, type, language, women-friendly and step-free access
+- **Book** with a live calendar. Two people cannot book the same dates, and experiences fill up by places. No payment is taken: guests pay the host
+- **Plan a trip:** a day-by-day plan for 15 Indian cities, which you can edit and print. It is rule-based and uses the places in `backend/src/data/destinations.js`
+- **SOS** on every page: dials 112, and prepares a WhatsApp or SMS message with your location for your emergency contacts. You press call or send yourself
+- **Host:** create listings with photos, see bookings, cancel them
+- **Review** only after a booking has started, once for each listing
+- **Team tools** for moderators and admins: check listings, remove reviews, manage people, see SOS records and the activity log
 
-# Start development server
-npm run dev
+The 26 listings in a new install are samples with invented hosts (`backend/src/data/sampleListings.js`).
+
+## Roles
+
+The API is private by default. Apart from the public routes listed in `backend/src/security/guard.js`, every request needs a login **and** the permission its route names. Controllers then check that the booking, trip or listing belongs to the caller.
+
+| | Visitor | Member | Moderator | Admin |
+| --- | --- | --- | --- | --- |
+| Search, read listings and reviews, press SOS | yes | yes | yes | yes |
+| Own bookings, trips, listings, reviews and profile | | yes | yes | yes |
+| Check listings (never their own), remove reviews | | | yes | yes |
+| See people, change roles, suspend accounts | | | | yes |
+| See SOS records and the activity log | | | | yes |
+
+Roles and permissions are in `backend/src/security/permissions.js`.
+
+**To become the first admin:** register in the app, put that email in `backend/.env` as `ADMIN_EMAIL=you@example.com`, and restart the backend. After that, admins change roles in Team tools, with their password.
+
+## Security
+
+- Access tokens last 15 minutes and live in memory only. Refresh tokens are in an httpOnly, SameSite=Strict cookie, change on every use, and are stored as hashes. A copied one ends the session
+- Logging out, suspending an account or resetting a password ends access at once
+- Limits on requests, logins, uploads and SOS. Five wrong passwords block that address for 15 minutes
+- Photos must be real JPEGs. Hidden data, such as the GPS position, is removed
+- Hosts see a guest's phone number only while the booking is active. Account ids of hosts are never sent out
+- The built site has a Content-Security-Policy. The API listens on this computer only, unless you set `HOST`
+
+Before you put it online: use HTTPS, set `NODE_ENV=production`, a private `JWT_SECRET`, `CORS_ORIGIN`, `HOST` and `TRUST_PROXY`, protect MongoDB with a password, run `npm audit` in both folders, and have somebody else review it. Limits and booking locks are kept in memory, so running several servers needs a shared store such as Redis.
+
+## Not built yet
+
+- Checking that an email address or phone number is real, and two-step login
+
+- Online payments
+- Sending email (password reset links are printed in the backend window)
+- Live location tracking: SOS shares where you are at that moment
+- Identity or police checks: "Checked" only means an admin reviewed the listing
+
+## Code
+
+```
+backend/src/
+  app.js, index.js   the API and its start-up
+  routes/            addresses and input checks
+  controllers/       what each request does
+  models/            Mongoose schemas, used for both MongoDB and the file
+  security/          roles, sessions, limits, the private-by-default guard
+  store/             the data layer (MongoDB or file)
+  data/              sample listings, destinations, the itinerary builder
+backend/test/        API tests: cd backend && npm test
+frontend/src/
+  pages/, components/
+  components/Scene.jsx   the illustrations, drawn in code
+  lib/               API client, session, dates and money
 ```
 
-**Backend Environment Variables (.env)**
-```env
-# Server Configuration
-PORT=5000
-NODE_ENV=development
+React 18, Vite, Tailwind CSS, Express, Mongoose, JWT and bcrypt.
 
-# Database Configuration
-MONGODB_URI=mongodb://localhost:27017/safe-travel
-
-# JWT Configuration
-JWT_SECRET=your-super-secret-jwt-key-here
-JWT_EXPIRES_IN=7d
-
-# CORS Configuration
-CORS_ORIGIN=http://localhost:3000
-```
-
-### 3. Frontend Setup
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start development server
-npm run dev
-```
-
-## 📚 API Routes
-
-### Companions
-- `GET /companions` — List companions (filter by location, language, specialty, rating, price)
-- `GET /companions/:id` — Get companion profile by ID
-- `GET /companions/:id/reviews` — Get reviews for a companion
-- `POST /companions` — Create companion profile (authenticated)
-- `PUT /companions/:id` — Update companion profile (authenticated)
-- `DELETE /companions/:id` — Delete companion profile (authenticated)
-- `POST /companions/:id/book` — Book a companion (authenticated)
-- `PATCH /companions/:id/verify` — Verify companion (admin only)
-
-*Other routes for users, experiences, authentication, etc. are similarly structured.*
-
-## 🤝 Contributing
-
-Contributions are welcome! Please open issues or submit pull requests for improvements and bug fixes.
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🆘 Support
-
-- **Documentation**: Check the `/docs` folder for detailed guides
-- **Issues**: Report bugs and feature requests via GitHub Issues
-- **Emergency**: Use the SOS button in the application for immediate assistance
-
-## 🔮 Roadmap
-
-### Phase 1 (Current)
-- ✅ Basic authentication system
-- ✅ User profile management
-- ✅ Trip planning interface
-- ✅ Companion search and booking
-- ✅ Experience marketplace
-
-### Phase 2 (Next)
-- 🔄 AI-powered itinerary generation
-- 🔄 Real-time location tracking
-- 🔄 Payment integration (Razorpay)
-- 🔄 Advanced safety features
-
-### Phase 3 (Future)
-- 📋 Mobile app (React Native)
-- 📋 Advanced analytics dashboard
-- 📋 Multi-language support
-- 📋 Integration with travel APIs
-
----
-
-**Built with ❤️ for safe and enjoyable travels around the world!**
+| Address | What it does |
+| --- | --- |
+| `/api/auth` | register, login, logout, refresh-token, forgot-password, reset-password |
+| `/api/listings` | search, create, edit, delete, `/mine`, `/:id/reviews` |
+| `/api/bookings` | book, list, `/hosting`, `/:id/cancel` |
+| `/api/trips` | plans and `/destinations` |
+| `/api/users` | profile, emergency contacts, wishlist, photos, delete account |
+| `/api/admin` | listings, reviews, users, sos, audit (by role) |
+| `/api/sos` | keeps a record that SOS was pressed |

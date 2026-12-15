@@ -1,180 +1,72 @@
-import { asyncHandler } from '../utils/errorHandler.js'
-import { AppError } from '../utils/errorHandler.js'
+import { db } from '../store/index.js'
+import { asyncHandler, AppError } from '../utils/errorHandler.js'
+import { isDay, today, daysBetween } from '../utils/dates.js'
+import { buildDays, findDestination } from '../data/itinerary.js'
+import { destinations as places } from '../data/destinations.js'
 
-// @desc    Create a new trip
-// @route   POST /api/trips
-// @access  Private
+const getOwn = async (req) => {
+  const trip = await db.trips.get(req.params.id)
+  if (!trip || trip.userId !== String(req.user.id)) throw new AppError('Trip not found', 404)
+  return trip
+}
+
+const checkDates = (startDate, endDate) => {
+  if (!isDay(startDate) || !isDay(endDate)) throw new AppError('Choose your dates', 400)
+  if (endDate < startDate) throw new AppError('The end date must be after the start date', 400)
+  if (daysBetween(startDate, endDate) > 29) throw new AppError('Plan 30 days at most', 400)
+}
+
+// GET /api/trips/destinations (public)
+export const getDestinations = (req, res) => {
+  res.json({ success: true, data: Object.entries(places).map(([city, { state }]) => ({ city, state })) })
+}
+
+// POST /api/trips
 export const createTrip = asyncHandler(async (req, res) => {
-  const { destination, startDate, endDate, budget, travelers, tripType, safetyLevel, specialNeeds } = req.body
-  
-  // TODO: Implement trip creation logic
-  // For now, return a mock response
-  
-  const mockTrip = {
-    id: Date.now().toString(),
-    userId: req.user._id,
-    destination,
-    startDate,
-    endDate,
-    budget,
-    travelers,
-    tripType,
-    safetyLevel,
-    specialNeeds,
-    status: 'planning',
-    createdAt: new Date(),
-    updatedAt: new Date()
-  }
-
-  res.status(201).json({
-    success: true,
-    message: 'Trip created successfully',
-    data: mockTrip
+  const { destination, startDate, endDate, travelers, budget, tripType, interests, notes } = req.body
+  checkDates(startDate, endDate)
+  if (startDate < today()) throw new AppError('That date has already passed', 400)
+  const known = findDestination(destination)
+  const trip = await db.trips.insert({
+    userId: String(req.user.id),
+    destination: known ? known.city : destination,
+    startDate, endDate, travelers: Number(travelers), budget, tripType, interests, notes,
+    days: buildDays({ destination, startDate, endDate, interests })
   })
+  res.status(201).json({ success: true, message: 'Trip saved', data: trip })
 })
 
-// @desc    Get all trips for a user
-// @route   GET /api/trips
-// @access  Private
 export const getTrips = asyncHandler(async (req, res) => {
-  // TODO: Implement trip retrieval logic
-  // For now, return a mock response
-  
-  const mockTrips = [
-    {
-      id: '1',
-      destination: 'Paris, France',
-      startDate: '2024-06-01',
-      endDate: '2024-06-07',
-      status: 'planned',
-      safetyLevel: 'high'
-    }
-  ]
-
-  res.json({
-    success: true,
-    count: mockTrips.length,
-    data: mockTrips
-  })
+  const trips = await db.trips.find({ userId: String(req.user.id) })
+  res.json({ success: true, data: trips.sort((a, b) => a.startDate.localeCompare(b.startDate)) })
 })
 
-// @desc    Get trip by ID
-// @route   GET /api/trips/:id
-// @access  Private
 export const getTripById = asyncHandler(async (req, res) => {
-  const { id } = req.params
-  
-  // TODO: Implement trip retrieval by ID
-  // For now, return a mock response
-  
-  const mockTrip = {
-    id,
-    destination: 'Paris, France',
-    startDate: '2024-06-01',
-    endDate: '2024-06-07',
-    budget: 'moderate',
-    travelers: 2,
-    tripType: 'leisure',
-    safetyLevel: 'high',
-    status: 'planned',
-    itinerary: []
-  }
-
-  res.json({
-    success: true,
-    data: mockTrip
-  })
+  const trip = await getOwn(req)
+  res.json({ success: true, data: { ...trip, known: !!findDestination(trip.destination) } })
 })
 
-// @desc    Update trip
-// @route   PUT /api/trips/:id
-// @access  Private
+// PUT /api/trips/:id: the day plan and the notes
 export const updateTrip = asyncHandler(async (req, res) => {
-  const { id } = req.params
-  const updateData = req.body
-  
-  // TODO: Implement trip update logic
-  // For now, return a mock response
-  
-  res.json({
-    success: true,
-    message: 'Trip updated successfully',
-    data: { id, ...updateData }
-  })
-})
-
-// @desc    Delete trip
-// @route   DELETE /api/trips/:id
-// @access  Private
-export const deleteTrip = asyncHandler(async (req, res) => {
-  const { id } = req.params
-  
-  // TODO: Implement trip deletion logic
-  
-  res.json({
-    success: true,
-    message: 'Trip deleted successfully'
-  })
-})
-
-// @desc    Generate AI itinerary
-// @route   POST /api/trips/generate-itinerary
-// @access  Private
-export const generateItinerary = asyncHandler(async (req, res) => {
-  const { destination, startDate, endDate, preferences, safetyRequirements } = req.body
-  
-  // TODO: Integrate with AI service for itinerary generation
-  // For now, return a mock response
-  
-  const mockItinerary = {
-    destination,
-    startDate,
-    endDate,
-    days: [
-      {
-        day: 1,
-        activities: [
-          {
-            time: '09:00',
-            activity: 'Arrival and hotel check-in',
-            location: 'Hotel',
-            safetyNotes: 'Ensure hotel has security measures'
-          },
-          {
-            time: '14:00',
-            activity: 'City orientation tour',
-            location: 'City Center',
-            safetyNotes: 'Stay in well-lit areas, keep belongings secure'
-          }
-        ]
-      }
-    ],
-    safetyRecommendations: [
-      'Keep emergency contacts handy',
-      'Share location with trusted contacts',
-      'Avoid isolated areas at night',
-      'Use verified transportation services'
-    ]
+  const trip = await getOwn(req)
+  const changes = {}
+  if (req.body.notes !== undefined) changes.notes = req.body.notes
+  if (req.body.days !== undefined) {
+    if (req.body.days.length !== trip.days.length) throw new AppError('The days do not match this trip', 400)
+    changes.days = trip.days.map((day, i) => ({
+      date: day.date,
+      items: (Array.isArray(req.body.days[i]?.items) ? req.body.days[i].items : []).slice(0, 20)
+        .map(({ time, text, tip }) => ({ time: String(time ?? '').slice(0, 5), text: String(text ?? '').slice(0, 200), tip: String(tip ?? '').slice(0, 300) }))
+        .filter(item => item.text.trim())
+        .sort((a, b) => a.time.localeCompare(b.time))
+    }))
   }
-
-  res.json({
-    success: true,
-    message: 'Itinerary generated successfully',
-    data: mockItinerary
-  })
+  const data = await db.trips.update(trip.id, changes)
+  res.json({ success: true, message: 'Trip updated', data })
 })
 
-// @desc    Book trip
-// @route   POST /api/trips/:id/book
-// @access  Private
-export const bookTrip = asyncHandler(async (req, res) => {
-  const { id } = req.params
-  
-  // TODO: Implement trip booking logic
-  
-  res.json({
-    success: true,
-    message: 'Trip booked successfully',
-    data: { tripId: id, bookingStatus: 'confirmed' }
-  })
+export const deleteTrip = asyncHandler(async (req, res) => {
+  const trip = await getOwn(req)
+  await db.trips.remove(trip.id)
+  res.json({ success: true, message: 'Trip deleted' })
 })

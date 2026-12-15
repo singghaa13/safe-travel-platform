@@ -1,5 +1,4 @@
 import mongoose from 'mongoose'
-import bcrypt from 'bcryptjs'
 
 const userSchema = new mongoose.Schema({
   // Basic Information
@@ -26,8 +25,7 @@ const userSchema = new mongoose.Schema({
   password: {
     type: String,
     required: [true, 'Password is required'],
-    minlength: [6, 'Password must be at least 6 characters'],
-    select: false // Don't include password in queries by default
+    
   },
   phone: {
     type: String,
@@ -137,20 +135,16 @@ const userSchema = new mongoose.Schema({
     }
   },
   
+  // Saved listings (ids)
+  wishlist: [String],
+
   // Account Status
   lastLogin: {
     type: Date
   },
-  loginAttempts: {
-    type: Number,
-    default: 0
-  },
-  lockUntil: {
-    type: Date
-  },
-  passwordChangedAt: {
-    type: Date
-  },
+  // Password reset: only a hash of the link's token is kept
+  resetTokenHash: String,
+  resetExpires: Date,
   
   // Preferences
   preferences: {
@@ -160,11 +154,11 @@ const userSchema = new mongoose.Schema({
     },
     currency: {
       type: String,
-      default: 'USD'
+      default: 'INR'
     },
     timezone: {
       type: String,
-      default: 'UTC'
+      default: 'Asia/Kolkata'
     },
     travelStyle: [{
       type: String,
@@ -189,66 +183,6 @@ userSchema.virtual('fullName').get(function() {
 userSchema.virtual('accountAge').get(function() {
   return Math.floor((Date.now() - this.createdAt) / (1000 * 60 * 60 * 24))
 })
-
-// Pre-save middleware to hash password
-userSchema.pre('save', async function(next) {
-  // Only hash the password if it has been modified (or is new)
-  if (!this.isModified('password')) return next()
-  
-  try {
-    // Hash password with cost of 12
-    const salt = await bcrypt.genSalt(12)
-    this.password = await bcrypt.hash(this.password, salt)
-    if (!this.isNew) {
-      // Back-date by 1s so a token issued right after the change stays valid
-      this.passwordChangedAt = new Date(Date.now() - 1000)
-    }
-    next()
-  } catch (error) {
-    next(error)
-  }
-})
-
-// Method to compare password
-userSchema.methods.comparePassword = async function(candidatePassword) {
-  try {
-    return await bcrypt.compare(candidatePassword, this.password)
-  } catch (error) {
-    throw new Error('Password comparison failed')
-  }
-}
-
-// Method to check if account is locked
-userSchema.methods.isLocked = function() {
-  return !!(this.lockUntil && this.lockUntil > Date.now())
-}
-
-// Method to increment login attempts
-userSchema.methods.incLoginAttempts = function() {
-  // If we have a previous lock that has expired, restart at 1
-  if (this.lockUntil && this.lockUntil < Date.now()) {
-    return this.updateOne({
-      $unset: { lockUntil: 1 },
-      $set: { loginAttempts: 1 }
-    })
-  }
-  
-  const updates = { $inc: { loginAttempts: 1 } }
-  
-  // Lock account after 5 failed attempts for 2 hours
-  if (this.loginAttempts + 1 >= 5 && !this.isLocked()) {
-    updates.$set = { lockUntil: Date.now() + 2 * 60 * 60 * 1000 }
-  }
-  
-  return this.updateOne(updates)
-}
-
-// Method to reset login attempts
-userSchema.methods.resetLoginAttempts = function() {
-  return this.updateOne({
-    $unset: { loginAttempts: 1, lockUntil: 1 }
-  })
-}
 
 // Ensure virtual fields are serialized
 userSchema.set('toJSON', {

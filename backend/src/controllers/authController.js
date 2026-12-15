@@ -1,253 +1,87 @@
-import jwt from 'jsonwebtoken'
-import User from '../models/User.js'
-import { asyncHandler } from '../utils/errorHandler.js'
-import { AppError } from '../utils/errorHandler.js'
+import bcrypt from 'bcryptjs'
+import { db } from '../store/index.js'
+import { asyncHandler, AppError } from '../utils/errorHandler.js'
+import { normalizePhone } from '../utils/phone.js'
+import { publicUser } from './userController.js'
+import { createCounter } from '../security/rateLimit.js'
+import { dropCookie, endAllSessions, endSession, randomToken, refreshSession, sha256, startSession } from '../security/sessions.js'
 
-// Generate JWT Token
-const generateToken = (userId) => {
-  return jwt.sign(
-    { userId },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-  )
-}
+const hash = (password) => bcrypt.hash(password, 12)
 
-// Generate Refresh Token
-const generateRefreshToken = (userId) => {
-  return jwt.sign(
-    { userId, type: 'refresh' },
-    process.env.JWT_SECRET,
-    { expiresIn: '30d' }
-  )
-}
+// Wrong passwords per email address. It counts unknown addresses as well, so
+// being blocked does not reveal which addresses have an account.
+const failures = createCounter(5, 15 * 60_000)
+// Compared against when there is no account, so both cases take equally long
+const NOBODY = bcrypt.hashSync(randomToken(), 12)
 
-// @desc    Register user
-// @route   POST /api/auth/register
-// @access  Public
+// POST /api/auth/register
 export const register = asyncHandler(async (req, res) => {
-  const { firstName, lastName, email, password, phone, userType } = req.body
+  const { firstName, lastName, email, password } = req.body
+  const phone = normalizePhone(req.body.phone)
+  if (!phone) throw new AppError('Enter a valid phone number', 400)
+  const reserved = email === process.env.ADMIN_EMAIL?.trim().toLowerCase() // see promoteAdmin in index.js
+  if (reserved || await db.users.findOne({ email })) throw new AppError('This email cannot be used. Do you already have an account?', 409)
 
-  // Check if user already exists
-  const existingUser = await User.findOne({ email })
-  if (existingUser) {
-    throw new AppError('User with this email already exists', 400)
-  }
-
-  // Create user
-  const userData = {
-    firstName,
-    lastName,
-    email,
-    password,
-    phone,
-    userType
-  }
-
-  // Add emergency contacts if provided
-  if (req.body.emergencyContacts) {
-    userData.emergencyContacts = req.body.emergencyContacts
-  }
-
-  const user = await User.create(userData)
-
-  // Generate tokens
-  const token = generateToken(user._id)
-  const refreshToken = generateRefreshToken(user._id)
-
-  // Remove password from response
-  const userResponse = user.toJSON()
-
-  res.status(201).json({
-    success: true,
-    message: 'User registered successfully',
-    data: {
-      user: userResponse,
-      token,
-      refreshToken
-    }
-  })
+  // Named one by one: anything else in the request, such as a role, is ignored
+  const user = await db.users.insert({ firstName, lastName, email, phone, password: await hash(password) })
+  const token = await startSession(res, user.id)
+  res.status(201).json({ success: true, message: 'Welcome aboard', data: { user: publicUser(user), token } })
 })
 
-// @desc    Login user
-// @route   POST /api/auth/login
-// @access  Public
+// POST /api/auth/login
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body
-
-  // Check if user exists and password is correct
-  const user = await User.findOne({ email }).select('+password')
-  if (!user) {
-    throw new AppError('Invalid credentials', 401)
+  if (failures.blocked(email)) throw new AppError('Too many failed attempts. Try again in 15 minutes.', 429)
+  const user = await db.users.findOne({ email })
+  const correct = await bcrypt.compare(password, user?.password ?? NOBODY)
+  if (!user || !correct) {
+    failures.hit(email)
+    throw new AppError('Email or password is incorrect', 401)
   }
-
-  // Check if account is locked
-  if (user.isLocked()) {
-    throw new AppError('Account is temporarily locked due to too many failed login attempts. Please try again later.', 423)
-  }
-
-  // Check password
-  const isPasswordValid = await user.comparePassword(password)
-  if (!isPasswordValid) {
-    // Increment login attempts
-    await user.incLoginAttempts()
-    throw new AppError('Invalid credentials', 401)
-  }
-
-  // Reset login attempts on successful login
-  await user.resetLoginAttempts()
-
-  // Update last login
-  user.lastLogin = new Date()
-  await user.save()
-
-  // Generate tokens
-  const token = generateToken(user._id)
-  const refreshToken = generateRefreshToken(user._id)
-
-  // Remove password from response
-  const userResponse = user.toJSON()
-
-  res.json({
-    success: true,
-    message: 'Login successful',
-    data: {
-      user: userResponse,
-      token,
-      refreshToken
-    }
-  })
+  if (user.isActive === false) throw new AppError('This account has been suspended', 403)
+  failures.clear(email)
+  const updated = await db.users.update(user.id, { lastLogin: new Date() })
+  const token = await startSession(res, user.id)
+  res.json({ success: true, message: 'Login successful', data: { user: publicUser(updated), token } })
 })
 
-// @desc    Logout user
-// @route   POST /api/auth/logout
-// @access  Private
-export const logout = asyncHandler(async (req, res) => {
-  // In a real application, you might want to blacklist the token
-  // For now, we'll just return a success message
-  // The client should remove the token from storage
-  
-  res.json({
-    success: true,
-    message: 'Logout successful'
-  })
-})
-
-// @desc    Refresh access token
-// @route   POST /api/auth/refresh-token
-// @access  Public
+// POST /api/auth/refresh-token
 export const refreshToken = asyncHandler(async (req, res) => {
-  const { refreshToken: token } = req.body
-
-  if (!token) {
-    throw new AppError('Refresh token is required', 400)
+  const session = await refreshSession(req, res)
+  if (!session) {
+    dropCookie(res)
+    throw new AppError('Please log in again', 401)
   }
-
-  try {
-    // Verify refresh token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    
-    if (decoded.type !== 'refresh') {
-      throw new AppError('Invalid token type', 401)
-    }
-
-    // Check if user still exists
-    const user = await User.findById(decoded.userId)
-    if (!user || !user.isActive) {
-      throw new AppError('User not found or inactive', 401)
-    }
-
-    // Generate new access token
-    const newToken = generateToken(user._id)
-
-    res.json({
-      success: true,
-      message: 'Token refreshed successfully',
-      data: {
-        token: newToken
-      }
-    })
-  } catch (error) {
-    if (error.name === 'JsonWebTokenError') {
-      throw new AppError('Invalid refresh token', 401)
-    }
-    if (error.name === 'TokenExpiredError') {
-      throw new AppError('Refresh token expired', 401)
-    }
-    throw error
-  }
+  res.json({ success: true, data: { user: publicUser(session.user), token: session.token } })
 })
 
-// @desc    Forgot password
-// @route   POST /api/auth/forgot-password
-// @access  Public
+// POST /api/auth/logout
+export const logout = asyncHandler(async (req, res) => {
+  await endSession(req, res)
+  res.json({ success: true, message: 'You are logged out' })
+})
+
+// POST /api/auth/forgot-password
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const { email } = req.body
-
-  const user = await User.findOne({ email })
-  if (!user) {
-    // Don't reveal if user exists or not for security
-    return res.json({
-      success: true,
-      message: 'If an account with that email exists, a password reset link has been sent.'
-    })
+  const user = await db.users.findOne({ email: req.body.email })
+  if (user) {
+    const token = randomToken()
+    await db.users.update(user.id, { resetTokenHash: sha256(token), resetExpires: new Date(Date.now() + 60 * 60_000) })
+    // TODO: send this by email. Until then it is only printed for the developer.
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`\n🔑 Password reset link for ${user.email}:\n   ${process.env.CORS_ORIGIN || 'http://localhost:3000'}/reset-password?token=${token}\n`)
+    }
   }
-
-  // Generate reset token (in a real app, this would be sent via email)
-  const resetToken = jwt.sign(
-    { userId: user._id, type: 'reset' },
-    process.env.JWT_SECRET,
-    { expiresIn: '1h' }
-  )
-
-  // TODO: Send email with reset link
-  console.log('Password reset token:', resetToken)
-
-  res.json({
-    success: true,
-    message: 'If an account with that email exists, a password reset link has been sent.'
-  })
+  // Same answer either way, so that nobody can test which emails are registered
+  res.json({ success: true, message: 'If that email has an account, a reset link has been created.' })
 })
 
-// @desc    Reset password
-// @route   POST /api/auth/reset-password
-// @access  Public
+// POST /api/auth/reset-password
 export const resetPassword = asyncHandler(async (req, res) => {
-  const { token, password } = req.body
-
-  try {
-    // Verify reset token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    
-    if (decoded.type !== 'reset') {
-      throw new AppError('Invalid token type', 401)
-    }
-
-    // Find user
-    const user = await User.findById(decoded.userId)
-    if (!user) {
-      throw new AppError('User not found', 404)
-    }
-
-    // A reset link works once: reject it if the password changed after it was issued
-    if (user.passwordChangedAt && decoded.iat * 1000 < user.passwordChangedAt.getTime()) {
-      throw new AppError('Reset token has already been used', 401)
-    }
-
-    // Update password
-    user.password = password
-    await user.save()
-
-    res.json({
-      success: true,
-      message: 'Password reset successful'
-    })
-  } catch (error) {
-    if (error.name === 'JsonWebTokenError') {
-      throw new AppError('Invalid reset token', 401)
-    }
-    if (error.name === 'TokenExpiredError') {
-      throw new AppError('Reset token expired', 401)
-    }
-    throw error
-  }
+  const user = await db.users.findOne({ resetTokenHash: sha256(req.body.token) })
+  if (!user || new Date(user.resetExpires) < new Date()) throw new AppError('This reset link has expired or was already used', 401)
+  await db.users.update(user.id, { password: await hash(req.body.password), resetTokenHash: null, resetExpires: null })
+  await endAllSessions(user.id) // logs out every device, including an intruder's
+  failures.clear(user.email)
+  res.json({ success: true, message: 'Password changed. You can log in now.' })
 })
