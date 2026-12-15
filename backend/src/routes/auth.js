@@ -2,39 +2,23 @@ import express from 'express'
 import { body } from 'express-validator'
 import { register, login, logout, refreshToken, forgotPassword, resetPassword } from '../controllers/authController.js'
 import { validateRequest } from '../utils/validation.js'
+import { requireAppHeader } from '../security/guard.js'
+import { rateLimit } from '../security/rateLimit.js'
 
 const router = express.Router()
 
-// Validation rules
-const registerValidation = [
-  body('firstName').trim().isLength({ min: 2 }).withMessage('First name must be at least 2 characters'),
-  body('lastName').trim().isLength({ min: 2 }).withMessage('Last name must be at least 2 characters'),
-  body('email').isEmail().normalizeEmail().withMessage('Please provide a valid email'),
-  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('phone').optional().isMobilePhone().withMessage('Please provide a valid phone number'),
-  body('userType').isIn(['traveler', 'companion', 'local']).withMessage('Invalid user type')
-]
+const email = body('email').isString().bail().isLength({ max: 254 }).isEmail().withMessage('Enter a valid email').normalizeEmail()
+const newPassword = body('password').isString().isLength({ min: 8, max: 72 }).withMessage('Use a password of 8 to 72 characters')
 
-const loginValidation = [
-  body('email').isEmail().normalizeEmail().withMessage('Please provide a valid email'),
-  body('password').notEmpty().withMessage('Password is required')
-]
-
-const forgotPasswordValidation = [
-  body('email').isEmail().normalizeEmail().withMessage('Please provide a valid email')
-]
-
-const resetPasswordValidation = [
-  body('token').notEmpty().withMessage('Reset token is required'),
-  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
-]
-
-// Routes
-router.post('/register', registerValidation, validateRequest, register)
-router.post('/login', loginValidation, validateRequest, login)
-router.post('/logout', logout)
-router.post('/refresh-token', refreshToken)
-router.post('/forgot-password', forgotPasswordValidation, validateRequest, forgotPassword)
-router.post('/reset-password', resetPasswordValidation, validateRequest, resetPassword)
+router.post('/register', rateLimit({ max: 20, minutes: 60 }), [
+  body('firstName').isString().trim().isLength({ min: 1, max: 50 }).withMessage('Enter your first name'),
+  body('lastName').isString().trim().isLength({ min: 1, max: 50 }).withMessage('Enter your last name'),
+  email, newPassword
+], validateRequest, register)
+router.post('/login', rateLimit({ max: 50, minutes: 15 }), [email, body('password').isString().isLength({ min: 1, max: 200 }).withMessage('Enter your password')], validateRequest, login)
+router.post('/refresh-token', requireAppHeader, refreshToken)
+router.post('/logout', requireAppHeader, logout)
+router.post('/forgot-password', rateLimit({ max: 5, minutes: 60 }), [email], validateRequest, forgotPassword)
+router.post('/reset-password', rateLimit({ max: 10, minutes: 60 }), [body('token').isString().isLength({ min: 20, max: 200 }).withMessage('This reset link is not complete'), newPassword], validateRequest, resetPassword)
 
 export default router

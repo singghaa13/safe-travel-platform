@@ -126,3 +126,6 @@ coverage/
 # Production
 build/
 dist/
+
+# Local data when MongoDB is not running
+/data/

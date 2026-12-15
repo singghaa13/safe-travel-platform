@@ -40,10 +40,8 @@ echo.
 echo 🎉 Setup complete!
 echo.
 echo Next steps:
-echo 1. Edit backend\.env with your configuration
-echo 2. Start MongoDB service
-echo 3. Run 'cd backend ^&^& npm run dev' to start backend
-echo 4. Run 'cd frontend ^&^& npm run dev' to start frontend
+echo 1. Double-click start-safe-travel.bat in the project folder
+echo 2. Optional: start MongoDB first. Without it, data is kept in backend\data\db.json
 echo.
 echo Backend will be available at: http://localhost:5000
 echo Frontend will be available at: http://localhost:3000
